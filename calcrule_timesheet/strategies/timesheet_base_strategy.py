@@ -12,6 +12,9 @@ from project_social_protection.models import ProjectStatus
 from payroll.services import BenefitConsumptionService, PayrollService
 
 from calcrule_timesheet.strategies.timesheet_strategy_interface import TimesheetStrategyInterface
+from calcrule_timesheet.tranches import (
+    BENEFIT_RECORD_KEY, TRANCHE_ONE, payment_due, plan_tranche, recorded_payments, whole_project_earnings,
+)
 
 
 logger = logging.getLogger(__name__)
@@ -34,7 +37,7 @@ class BaseTimesheetStrategy(TimesheetStrategyInterface):
 
         `enrollments_queryset` is an explicit override (tests, direct callers) and wins.
         Otherwise start from every enrollment on a COMPLETED project of this benefit plan
-        and narrow it by `beneficiaries_queryset` - the kwarg PayrollService actually sends,
+        (also IN_PROGRESS for a tranche-one plan) and narrow it by `beneficiaries_queryset` - the kwarg PayrollService actually sends,
         carrying the payroll's filter criteria (project_ids / location_ids / advanced
         criteria) and its ACTIVE-beneficiary restriction. Without that narrowing a payroll
         scoped to one project pays the whole phase.
@@ -48,9 +51,12 @@ class BaseTimesheetStrategy(TimesheetStrategyInterface):
         if enrollments is not None:
             return cls._exclude_training_sessions(enrollments)
 
+        statuses = [ProjectStatus.COMPLETED]
+        if plan_tranche(payment_plan) == TRANCHE_ONE:
+            statuses.append(ProjectStatus.IN_PROGRESS)
         enrollments = cls._exclude_training_sessions(cls.ENROLLMENT_OBJECT.objects.filter(
             project__benefit_plan=payment_plan.benefit_plan,
-            project__status=ProjectStatus.COMPLETED,
+            project__status__in=statuses,
             is_deleted=False,
         )).select_related('project', cls.BENEFICIARY_FIELD)
 
@@ -91,7 +97,10 @@ class BaseTimesheetStrategy(TimesheetStrategyInterface):
     @classmethod
     def calculate(cls, calculation, payment_plan, **kwargs):
         payroll = kwargs.get('payroll', None)
-        enrollments = cls._resolve_enrollments(payment_plan, **kwargs)
+        # An invalid tranche stops the run before anyone is paid.
+        tranche = plan_tranche(payment_plan)
+        enrollments = list(cls._resolve_enrollments(payment_plan, **kwargs))
+        records = recorded_payments([enrollment.id for enrollment in enrollments])
 
         payment_plan_parameters = payment_plan.json_ext
         user_id, start_date, end_date, payment_cycle = \
@@ -103,9 +112,15 @@ class BaseTimesheetStrategy(TimesheetStrategyInterface):
         skipped = 0
 
         for enrollment in enrollments:
-            calculated_payment = cls._calculate_timesheet_payment(
-                enrollment, base_day_rate
+            calculated_payment, record = payment_due(
+                enrollment, tranche, base_day_rate, records.get(str(enrollment.id), [])
             )
+            if calculated_payment is None:
+                logger.info(
+                    "%s: enrollment %s (project %s) not paid by payment plan %s: %s.",
+                    cls.__name__, enrollment.id, enrollment.project_id, payment_plan.code, record,
+                )
+                continue
 
             # Enrolment is not attendance: someone enrolled on a completed project who
             # logged no time earns nothing. Billing them anyway inflates the participant
@@ -119,6 +134,7 @@ class BaseTimesheetStrategy(TimesheetStrategyInterface):
                 f"{cls.BENEFICIARY_TYPE}": beneficiary,
                 "enrollment": enrollment,
                 "amount": calculated_payment,
+                "record": record,
                 "user": user,
                 "end_date": end_date,
                 "payment_cycle": payment_cycle,
@@ -138,14 +154,7 @@ class BaseTimesheetStrategy(TimesheetStrategyInterface):
 
     @classmethod
     def _calculate_timesheet_payment(cls, enrollment, base_day_rate):
-        time_entries = enrollment.time_entries.filter(is_deleted=False)
-
-        total_payment = sum(
-            (entry.percent_complete / 100.0) * base_day_rate
-            for entry in time_entries
-        )
-
-        return total_payment
+        return whole_project_earnings(enrollment, base_day_rate)
 
     @classmethod
     def convert(cls, payment_plan, **kwargs):
@@ -157,12 +166,13 @@ class BaseTimesheetStrategy(TimesheetStrategyInterface):
         converter_item = kwargs.get('converter_item')
         converter_benefit = kwargs.get('converter_benefit')
         payment_cycle = kwargs.get('payment_cycle')
+        record = kwargs.get('record')
         convert_results = cls._convert_entity_to_bill(
             converter, converter_item, payment_plan, entity, amount, end_date, payment_cycle
         )
         convert_results['user'] = kwargs.get('user', None)
         convert_results_benefit = cls._convert_entity_to_benefit(
-            converter_benefit, payment_plan, entity, amount, payment_cycle
+            converter_benefit, payment_plan, entity, amount, payment_cycle, record
         )
         user = convert_results['user']
         cls.create_and_save_business_entities(
@@ -210,9 +220,12 @@ class BaseTimesheetStrategy(TimesheetStrategyInterface):
 
     @classmethod
     def _convert_entity_to_benefit(
-            cls, converter_benefit, payment_plan, entity, amount, payment_cycle
+            cls, converter_benefit, payment_plan, entity, amount, payment_cycle, record=None
     ):
         benefit = converter_benefit.to_benefit_obj(entity, amount, payment_plan, payment_cycle)
+        if record is not None:
+            # What was paid, so later plans know what the enrollment can still be paid.
+            benefit["json_ext"] = {**(benefit.get("json_ext") or {}), BENEFIT_RECORD_KEY: record}
         return {
             'benefit_data': benefit,
             'type_conversion': 'beneficiary - benefit'
