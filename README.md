@@ -17,7 +17,7 @@ Make one payment plan per tranche and choose that plan when creating the payroll
 | `tranche` | Pays |
 |---|---|
 | empty (`null`, the default) | The whole project once it is COMPLETED, as before. |
-| `1` | Days 1 to half of `working_days` (rounded down: 40 days pay 20), at the plan's `base_day_rate`. The project may still be IN_PROGRESS: every one of those days must then be recorded for the enrollment (0% for an absent day). Once the project is COMPLETED, a day not recorded counts as not worked. |
+| `1` | Days 1 to half of `working_days` (rounded down: 40 days pay 20), at the plan's `base_day_rate`. The project may still be IN_PROGRESS. A day left blank counts as not worked; a day ticked after tranche one is paid is settled by tranche two. |
 | `2` | The rest, once the project is COMPLETED and the enrollment's tranche-one benefit is RECONCILED: everything the project earned at the plan's `base_day_rate`, less what tranche one paid. A correction to tranche one's days made after it was paid is therefore settled here. If the first half earned nothing, there is no tranche-one payment to wait for, and tranche two pays the whole project. |
 
 Each enrollment is paid once per tranche, and a project paid in full is not paid again
@@ -27,7 +27,7 @@ in a deleted payroll does not count as paid. Both tranche plans should use the s
 `base_day_rate`.
 
 An enrollment a plan cannot pay yet is skipped and logged with the reason, for example
-`days 18, 19 of 1-20 not recorded yet` or `tranche one is not reconciled yet`. An
+`project is PREPARATION, not in progress or completed` or `tranche one is not reconciled yet`. An
 invalid `tranche` stops the payroll.
 
 Every benefit records what it paid under `BenefitConsumption.json_ext.timesheet`, which
