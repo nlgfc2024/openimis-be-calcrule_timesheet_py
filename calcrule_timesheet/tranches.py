@@ -91,10 +91,8 @@ def payment_due(enrollment, tranche, base_day_rate, records):
             return None, "project is %s, not in progress or completed" % project.status
         if records:
             return None, "already paid (%s)" % _describe(records)
-        if project.status == ProjectStatus.IN_PROGRESS:
-            missing = [day for day in range(1, split + 1) if day not in entries]
-            if missing:
-                return None, "days %s of 1-%s not recorded yet" % (_days(missing), split)
+        # A day left blank is a day not worked: attendance is ticked only for the days
+        # worked. A day ticked after tranche one is paid is settled by tranche two.
         return _pay(enrollment, TRANCHE_ONE, 1, split, rate, _earned(entries, rate, 1, split))
 
     if project.status != ProjectStatus.COMPLETED:
@@ -169,8 +167,3 @@ def _describe(records):
     names = sorted({"whole project" if record.get("tranche") is None else "tranche %s" % record.get("tranche")
                     for record in records})
     return ", ".join(names)
-
-
-def _days(days):
-    shown = ", ".join(str(day) for day in days[:5])
-    return shown + (" and %s more" % (len(days) - 5) if len(days) > 5 else "")

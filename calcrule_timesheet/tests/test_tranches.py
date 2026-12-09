@@ -77,9 +77,9 @@ class TranchePaymentTest(TestCase):
             "first_day": 1, "last_day": 20, "base_day_rate": 50.0, "amount": 975.0,
         })
 
-    def test_tranche_one_waits_for_every_first_half_day_while_in_progress(self):
-        enrollment = self.enrollment(entries=days(1, 17) + days(20, 20))
-        self.assertEqual(payment_due(enrollment, 1, RATE, []), (None, "days 18, 19 of 1-20 not recorded yet"))
+    def test_while_in_progress_a_day_left_blank_counts_as_not_worked(self):
+        enrollment = self.enrollment(entries=days(1, 10))
+        self.assertEqual(payment_due(enrollment, 1, RATE, [])[0], 500)
 
     def test_an_absent_day_recorded_as_zero_counts_as_recorded(self):
         enrollment = self.enrollment(entries=days(1, 10) + days(11, 20, 0))
