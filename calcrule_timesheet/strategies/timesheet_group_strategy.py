@@ -17,6 +17,10 @@ class GroupTimesheetStrategy(BaseTimesheetStrategy):
     BENEFICIARY_FIELD = "group_beneficiary"
 
     @classmethod
+    def _beneficiary_label(cls, beneficiary):
+        return beneficiary.group.code
+
+    @classmethod
     def convert(cls, payment_plan, **kwargs):
         group = kwargs.get('group', None)
         additional_parameters = {

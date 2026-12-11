@@ -30,6 +30,24 @@ An enrollment a plan cannot pay yet is skipped and logged with the reason, for e
 `project is PREPARATION, not in progress or completed` or `tranche one is not reconciled yet`. An
 invalid `tranche` stops the payroll.
 
+# left-out enrollments
+
+The calculation returns the enrollments it did not pay, so the payroll can show them
+(`openimis-be-payroll` stores them on the payroll):
+
+```json
+{
+  "message": "Calculation and transformation into bills completed successfully.",
+  "left_out": [
+    {"enrollment_id": "…", "beneficiary": "Jane Banda", "project": "Road A", "reason": "tranche one is not reconciled yet"}
+  ]
+}
+```
+
+`beneficiary` is the person's name, or the household code for a GROUP programme. Besides
+the tranche reasons above, an enrollment that earned nothing is left out with
+`no time logged, nothing earned` while `skip_zero_amount_benefits` is on.
+
 Every benefit records what it paid under `BenefitConsumption.json_ext.timesheet`, which
 reconciliation keeps:
 

@@ -16,6 +16,11 @@ class IndividualTimesheetStrategy(BaseTimesheetStrategy):
     BENEFICIARY_FIELD = "beneficiary"
 
     @classmethod
+    def _beneficiary_label(cls, beneficiary):
+        individual = beneficiary.individual
+        return " ".join(name for name in (individual.first_name, individual.last_name) if name)
+
+    @classmethod
     def convert(cls, payment_plan, **kwargs):
         beneficiary = kwargs.get('beneficiary', None)
         additional_parameters = {
