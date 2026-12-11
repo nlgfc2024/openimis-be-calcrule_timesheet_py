@@ -19,6 +19,9 @@ from calcrule_timesheet.tranches import (
 
 logger = logging.getLogger(__name__)
 
+# Why an enrollment that computes to nothing is not paid (skip_zero_amount_benefits).
+NOTHING_EARNED = "no time logged, nothing earned"
+
 # Project.project_type of a training session. Training attendance is paid by the
 # attendance-grant rule, never by this timesheet rule.
 TRAINING_PROJECT_TYPE = "TRAINING"
@@ -109,7 +112,7 @@ class BaseTimesheetStrategy(TimesheetStrategyInterface):
 
         base_day_rate = float(payment_plan_parameters['calculation_rule']['base_day_rate'])
         skip_zero = CalcruleTimesheetConfig.skip_zero_amount_benefits
-        skipped = 0
+        left_out = []
 
         for enrollment in enrollments:
             calculated_payment, record = payment_due(
@@ -120,13 +123,14 @@ class BaseTimesheetStrategy(TimesheetStrategyInterface):
                     "%s: enrollment %s (project %s) not paid by payment plan %s: %s.",
                     cls.__name__, enrollment.id, enrollment.project_id, payment_plan.code, record,
                 )
+                left_out.append(cls._left_out(enrollment, record))
                 continue
 
             # Enrolment is not attendance: someone enrolled on a completed project who
             # logged no time earns nothing. Billing them anyway inflates the participant
             # count on the wage sheet and puts zero-value instructions in the PSP file.
             if skip_zero and calculated_payment <= 0:
-                skipped += 1
+                left_out.append(cls._left_out(enrollment, NOTHING_EARNED))
                 continue
 
             beneficiary = getattr(enrollment, cls.BENEFICIARY_FIELD)
@@ -145,12 +149,30 @@ class BaseTimesheetStrategy(TimesheetStrategyInterface):
                 **additional_params
             )
 
-        if skipped:
+        nothing_earned = sum(1 for item in left_out if item["reason"] == NOTHING_EARNED)
+        if nothing_earned:
             logger.info(
                 "%s: skipped %s enrollment(s) with no time logged (zero amount).",
-                cls.__name__, skipped,
+                cls.__name__, nothing_earned,
             )
-        return "Calculation and transformation into bills completed successfully."
+        # The payroll stores left_out, so officers see who was not paid and why.
+        return {
+            "message": "Calculation and transformation into bills completed successfully.",
+            "left_out": left_out,
+        }
+
+    @classmethod
+    def _left_out(cls, enrollment, reason):
+        return {
+            "enrollment_id": str(enrollment.id),
+            "beneficiary": cls._beneficiary_label(getattr(enrollment, cls.BENEFICIARY_FIELD)),
+            "project": enrollment.project.name,
+            "reason": reason,
+        }
+
+    @classmethod
+    def _beneficiary_label(cls, beneficiary):
+        raise NotImplementedError()
 
     @classmethod
     def _calculate_timesheet_payment(cls, enrollment, base_day_rate):
