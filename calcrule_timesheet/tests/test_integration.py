@@ -164,7 +164,7 @@ class TimesheetCalculationIntegrationTest(TestCase):
 
         result = self.calculation_rule.calculate(payment_plan, **kwargs)
 
-        self.assertEqual(result, "Calculation and transformation into bills completed successfully.")
+        self.assertEqual(result["message"], "Calculation and transformation into bills completed successfully.")
         mock_bill_service.bill_create.assert_called()
 
     @patch('calcrule_timesheet.strategies.timesheet_base_strategy.PayrollService')
@@ -248,7 +248,7 @@ class TimesheetCalculationIntegrationTest(TestCase):
 
         result = self.calculation_rule.calculate(payment_plan, **kwargs)
 
-        self.assertEqual(result, "Calculation and transformation into bills completed successfully.")
+        self.assertEqual(result["message"], "Calculation and transformation into bills completed successfully.")
         mock_bill_service.bill_create.assert_called()
 
     @patch('calcrule_timesheet.strategies.timesheet_base_strategy.PayrollService')
@@ -340,5 +340,5 @@ class TimesheetCalculationIntegrationTest(TestCase):
 
         result = self.calculation_rule.calculate(payment_plan, **kwargs)
 
-        self.assertEqual(result, "Calculation and transformation into bills completed successfully.")
+        self.assertEqual(result["message"], "Calculation and transformation into bills completed successfully.")
         self.assertEqual(mock_bill_service.bill_create.call_count, 3)

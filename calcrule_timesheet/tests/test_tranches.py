@@ -237,7 +237,8 @@ class TrancheCalculationTest(TestCase):
                 patch("calcrule_timesheet.strategies.timesheet_base_strategy.BenefitConsumptionService") as benefits:
             bills.bill_create.return_value = {"success": True, "data": {"id": str(uuid4())}}
             benefits.return_value.create.return_value = {"success": False}
-            IndividualTimesheetStrategy.calculate(calculation, self.payment_plan(tranche), payroll=SimpleNamespace(id=None))
+            self.result = IndividualTimesheetStrategy.calculate(
+                calculation, self.payment_plan(tranche), payroll=SimpleNamespace(id=None))
         return [call.args[0] for call in benefits.return_value.create.call_args_list]
 
     def test_a_tranche_one_plan_pays_a_project_in_progress_and_records_it(self):
@@ -250,6 +251,27 @@ class TrancheCalculationTest(TestCase):
 
     def test_a_whole_project_plan_does_not_pay_a_project_in_progress(self):
         self.assertEqual(self.calculate("null"), [])
+
+    def test_the_run_reports_who_it_left_out_and_why(self):
+        idle = create_enrollment(self.enrollment.beneficiary, create_project(
+            'Nothing logged', self.benefit_plan, self.user.username, status=ProjectStatus.IN_PROGRESS,
+            working_days=4), self.user)
+        paid = {str(self.enrollment.id): [{"enrollment_id": str(self.enrollment.id), "tranche": 1, "amount": 100.0,
+                                           "_status": "ACCEPTED"}]}
+        with patch("calcrule_timesheet.strategies.timesheet_base_strategy.recorded_payments", return_value=paid):
+            self.assertEqual(self.calculate("1"), [])
+        name = " ".join([self.enrollment.beneficiary.individual.first_name,
+                         self.enrollment.beneficiary.individual.last_name])
+        self.assertEqual(sorted(self.result["left_out"], key=lambda item: item["project"]), [
+            {"enrollment_id": str(idle.id), "beneficiary": name, "project": "Nothing logged",
+             "reason": "no time logged, nothing earned"},
+            {"enrollment_id": str(self.enrollment.id), "beneficiary": name, "project": "Tranche calculation",
+             "reason": "already paid (tranche 1)"},
+        ])
+
+    def test_a_run_that_pays_everyone_leaves_nobody_out(self):
+        self.calculate("1")
+        self.assertEqual(self.result["left_out"], [])
 
     def test_an_invalid_tranche_stops_the_run(self):
         with self.assertRaises(TrancheConfigurationError):
